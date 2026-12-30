@@ -6,8 +6,8 @@
 <title>SPF and DMARC record generator</title>
 <meta name="description" content="Build SPF and DMARC DNS records in your browser.">
 <meta name="robots" content="noindex">
-<!-- Blocks every outside request: what is typed here cannot leave the browser. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<!-- The page may only contact the two DNS services used by the lookup. Everything else is blocked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:; connect-src https://dns.google https://cloudflare-dns.com; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fc0'/%3E%3Cpath d='M5 9h22v14H5zM5 9l11 8 11-8' fill='none' stroke='%231a1a1a' stroke-width='2.5'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -16,6 +16,7 @@
   --muted: #595f69;
   --line: #8b919b;
   --hair: #dcdfe4;
+  --tint: #f0f2f5;
   --field: #ffffff;
   --blue: #0b4fa8;
   --bad: #b42318;
@@ -32,6 +33,7 @@
     --muted: #a9b0bb;
     --line: #747c89;
     --hair: #383d47;
+    --tint: #292e37;
     --field: #262a32;
     --blue: #8dbbff;
     --bad: #ff9d92;
@@ -86,6 +88,26 @@ input[type=radio], input[type=checkbox] { width: 1.15rem; height: 1.15rem; margi
 .choice code { font-family: var(--mono); color: var(--muted); }
 fieldset:disabled .choice { opacity: 0.55; cursor: default; }
 
+.ask { display: flex; gap: 0.6rem; margin-top: 0.35rem; }
+.ask input { flex: 1; min-width: 0; }
+.ask button { flex: none; min-height: 2.75rem; padding-inline: 1.25rem; }
+.plain:disabled { opacity: 0.55; cursor: default; }
+
+/* What the domain publishes now */
+.published { margin-top: 1.75rem; padding: 1.1rem 1.25rem 1.25rem; background: var(--tint); overflow-wrap: anywhere; }
+.published h2 { margin: 0 0 0.4rem; font-size: 1rem; font-weight: 700; }
+.published p { margin: 0.4rem 0 0; }
+.published .rec { font: 600 0.95rem/1.5 var(--mono); }
+.published .notes { margin-top: 0.6rem; }
+.published .notes li::before { background: var(--ink); color: var(--ground); }
+.published details { margin-top: 0.9rem; padding-top: 0; border: 0; }
+.published .plain { margin-top: 1rem; }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; font: 400 0.9rem/1.45 var(--mono); }
+.tree { margin-top: 0.5rem; }
+.tree ul { padding-left: 1.1rem; margin-left: 0.3rem; border-left: 1px solid var(--line); }
+.tree li { padding: 0.15rem 0; }
+.tree span { font-family: var(--sans); color: var(--muted); }
+
 /* Tabs */
 .tabs { display: flex; margin-top: 2.25rem; border-bottom: 2px solid var(--ink); }
 .tabs button {
@@ -136,8 +158,10 @@ details .field { margin-top: 1.1rem; }
 }
 .label button.main { background: var(--label-ink); color: #fff; }
 .label button:not(.main):hover:enabled { background: rgb(0 0 0 / 0.1); }
+#count-btn:disabled { cursor: default; }
 .label button:disabled { opacity: 0.4; cursor: not-allowed; }
 .notes { margin: 1.25rem 0 0; padding: 0; list-style: none; }
+#count { margin: 1.1rem 0 0; }
 .notes li { position: relative; padding: 0.35rem 0 0.35rem 1.9rem; overflow-wrap: anywhere; line-height: 1.4; }
 .notes li::before {
   content: "!"; position: absolute; left: 0; top: 0.4rem; width: 1.3rem; height: 1.3rem; padding-top: 0.12rem; border-radius: 50%;
@@ -171,18 +195,24 @@ details .field { margin-top: 1.1rem; }
 <div class="page">
 <main class="work">
   <h1>SPF and DMARC record generator</h1>
-  <p class="lead">Fill in the form and copy the finished record into your DNS. Everything runs in your browser and nothing is sent anywhere.</p>
+  <p class="lead">Look up what a domain publishes now, or fill in the form and copy the finished record into your DNS.</p>
 
   <div>
     <label class="name" for="domain">Domain</label>
-    <input type="text" id="domain" placeholder="example.com" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="domain-err" style="margin-top:.35rem">
+    <div class="ask">
+      <input type="text" id="domain" placeholder="example.com" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="domain-err domain-hint">
+      <button type="button" class="plain" id="lookup">Look up</button>
+    </div>
     <p class="err" id="domain-err" hidden></p>
+    <p class="hint" id="domain-hint" style="margin-top:.5rem">Lookups go to Google Public DNS, or to Cloudflare if Google doesn't answer. What you fill in below stays in your browser.</p>
   </div>
 
   <div class="tabs" role="tablist" aria-label="Record type">
     <button type="button" role="tab" id="tab-spf" aria-controls="panel-spf" aria-selected="true">SPF</button>
     <button type="button" role="tab" id="tab-dmarc" aria-controls="panel-dmarc" aria-selected="false" tabindex="-1">DMARC</button>
   </div>
+
+  <section class="published" id="published" aria-label="Published record" hidden></section>
 
   <!-- SPF -->
   <form id="panel-spf" role="tabpanel" aria-labelledby="tab-spf" autocomplete="off" novalidate>
@@ -313,7 +343,9 @@ details .field { margin-top: 1.1rem; }
       <button type="button" class="main" data-copy="value">Copy value</button>
       <button type="button" data-copy="host">Copy name</button>
       <button type="button" data-copy="zone">Copy zone file line</button>
+      <button type="button" id="count-btn">Count DNS lookups</button>
     </div>
+    <p id="count" role="status" hidden></p>
     <ul class="notes" id="notes"></ul>
     <h3>What it says</h3>
     <dl class="means" id="means"></dl>
@@ -475,7 +507,7 @@ function buildSpf() {
       parts.push(['redirect=' + d, 'Use the SPF record of ' + d + ' instead.']);
       if (d === domain()) notes.push('The record points to its own domain, which makes SPF fail. Choose a different domain.');
     } else bad++;
-    return { parts, notes, bad, sep: ' ' };
+    return { parts, notes, bad, sep: ' ', nested: !bad, lookups: 1 };
   }
   const seen = new Set();
   let lookups = 0, includes = 0;
@@ -497,9 +529,7 @@ function buildSpf() {
   const all = picked('all');
   if (all) parts.push([all, { '-all': 'Nobody else may send.', '~all': 'Anyone else is probably not allowed. Accept but mark.', '?all': 'No position on anyone else.' }[all]]);
   if (!seen.size && !bad) notes.push(all === '-all' ? 'No senders listed, so this record says the domain never sends email. That is right for a domain you don\u2019t use for email.' : 'No senders listed yet. Add every service that sends email for this domain.');
-  if (lookups > 10) notes.push(`This record needs ${lookups} DNS lookups. The limit is 10, and above it SPF fails for all your email. Remove senders or replace some with IP addresses.`);
-  else if (lookups > 6 && includes) notes.push(`This record uses ${lookups} of the 10 allowed DNS lookups, and lookups inside each include count too. Check the total after publishing.`);
-  return { parts, notes, bad, sep: ' ' };
+  return { parts, notes, bad, sep: ' ', nested: includes > 0, lookups };
 }
 
 function readMails(box) {
@@ -555,14 +585,248 @@ function buildDmarc() {
   if ($('t').checked && p === 'none' && (sp || 'none') === 'none' && (np || 'none') === 'none') notes.push('Test mode has no effect when the policy is None.');
   const d = domain();
   if (d) {
-    const outside = [...new Set([...rua.list, ...ruf.list].map(x => x.domain))].filter(x => x !== d && !x.endsWith('.' + d) && !d.endsWith('.' + x));
-    for (const x of outside) notes.push(`Reports go to another domain, so ${x} must allow it with a TXT record named ${d}._report._dmarc.${x}. Its value is "v=DMARC1;". Reporting services normally have this in place.`);
+    const outside = [...new Set([...rua.list, ...ruf.list].map(x => x.domain))].filter(x => outsideOf(d, x));
+    // A lookup may already have shown that a report domain accepts these reports.
+    const agreed = found && found.domain === d && found.dmarc.agreed || [];
+    for (const x of outside) if (!agreed.includes(x)) notes.push(`Reports go to another domain, so ${x} must allow it with a TXT record named ${d}._report._dmarc.${x}. Its value is "v=DMARC1;". Reporting services normally have this in place.`);
   }
   return { parts, notes, bad, sep: '; ' };
 }
 
+/* ---------- Looking up DNS ---------- */
+const DNS = ['https://dns.google/resolve?', 'https://cloudflare-dns.com/dns-query?'];
+const squash = s => s.trim().replace(/\s*;\s*/g, ';').replace(/;$/, '').replace(/\s+/g, ' ');
+
+/* One lookup session: remembers answers, so the same name is asked only once. */
+function resolver() {
+  const seen = new Map();
+  const ask = async name => {
+    let reason = 'Could not reach the DNS service. Check your connection and try again.';
+    for (const base of DNS) {
+      let j;
+      try {
+        const res = await fetch(base + new URLSearchParams({ name, type: 'TXT' }), { headers: { accept: 'application/dns-json' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(6000) });
+        if (!res.ok) continue;
+        j = await res.json();
+      } catch { continue; }
+      if (j.Status === 0 || j.Status === 3) return { missing: j.Status === 3, list: (j.Answer || []).filter(a => a.type === 16).map(a => joinTxt(a.data)) };
+      reason = 'The DNS servers for ' + name + ' answered with an error.';
+    }
+    throw new Error(reason);
+  };
+  return name => { name = name.toLowerCase(); if (!seen.has(name)) seen.set(name, ask(name)); return seen.get(name); };
+}
+/* A long TXT record arrives as several quoted pieces that belong together. */
+const joinTxt = data => /^\s*"/.test(data) ? [...data.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].replace(/\\(\d{3})/g, (_, n) => String.fromCharCode(+n)).replace(/\\(.)/g, '$1')).join('') : data;
+const isSpf = t => /^v=spf1( |$)/i.test(t);
+const isDmarc = t => /^\s*v\s*=\s*DMARC1\s*(;|$)/.test(t);
+const outsideOf = (d, x) => x !== d && !x.endsWith('.' + d) && !d.endsWith('.' + x);
+
+/* Splits an SPF record. Anything after "all" is never read, so it is marked. */
+function spfTerms(record) {
+  let ended = false;
+  return record.trim().split(/ +/).slice(1).map(raw => {
+    const mod = raw.match(/^([a-z][a-z0-9_.-]*)=(.*)$/i);
+    if (mod) return { raw, mod: mod[1].toLowerCase(), arg: mod[2] };
+    const m = raw.match(/^([+?~-]?)(all|include|a|mx|ptr|ip4|ip6|exists)(?=[:\/]|$)(.*)$/i);
+    if (!m) return { raw, broken: true };
+    const t = { raw, q: m[1] || '+', name: m[2].toLowerCase(), arg: m[3].replace(/^:/, ''), after: ended };
+    if (t.name === 'all') ended = true;
+    return t;
+  });
+}
+/* Follows every include and redirect, and counts lookups the way a receiver would at worst. */
+async function walkSpf(record, path, ask, ctx) {
+  const terms = spfTerms(record), hasAll = terms.some(t => t.name === 'all');
+  const kids = await Promise.all(terms.map(async t => {
+    const follow = t.name === 'include' || (t.mod === 'redirect' && !hasAll);
+    if (t.after || !(follow || ['a', 'mx', 'ptr', 'exists'].includes(t.name))) return null;
+    const kid = { label: t.raw, total: 1, kids: [], note: '' };
+    if (!follow) return kid;
+    const target = t.arg.toLowerCase().replace(/\.$/, '');
+    const fail = (note, text) => { kid.note = note; ctx.problems.add(text); return kid; };
+    if (target.includes('%')) { kid.note = 'differs per email, not checked'; ctx.partial = true; return kid; }
+    if (!labelsOk(target)) return fail('not a valid domain', t.raw + ' doesn\u2019t name a valid domain, which makes SPF fail with an error.');
+    if (path.includes(target)) return fail('loop', t.raw + ' leads back to a record that was already read, which makes SPF fail with an error.');
+    if (path.length > 11 || ++ctx.asked > 80) { ctx.partial = true; kid.note = 'not followed further'; return kid; }
+    let list;
+    try { list = (await ask(target)).list.filter(isSpf); } catch { ctx.partial = true; return fail('no answer', target + ' could not be looked up, so the count is incomplete.'); }
+    if (!list.length) return fail('no SPF record', target + ' has no SPF record, which makes SPF fail with an error. Remove it or correct the name.');
+    if (list.length > 1) return fail('more than one SPF record', target + ' has more than one SPF record, which makes SPF fail with an error.');
+    const sub = await walkSpf(list[0], [...path, target], ask, ctx);
+    kid.total += sub.total; kid.kids = sub.kids;
+    return kid;
+  }));
+  const list = kids.filter(Boolean);
+  return { total: list.reduce((n, k) => n + k.total, 0), kids: list };
+}
+async function countSpf(record, domainName, ask) {
+  const ctx = { problems: new Set(), partial: false, asked: 0 };
+  const r = await walkSpf(record, domainName ? [domainName] : [], ask, ctx);
+  return { ...r, value: record, partial: ctx.partial, problems: [...ctx.problems] };
+}
+
+async function lookupSpf(d, ask) {
+  const answer = await ask(d), list = answer.list.filter(isSpf), notes = [];
+  if (!list.length) return { list, notes, text: answer.missing ? d + ' does not exist in DNS.' : d + ' has no SPF record.' };
+  if (list.length > 1) return { list, notes: [`There are ${list.length} SPF records. Only one is allowed, so SPF fails with an error. Merge them into one.`] };
+  const terms = spfTerms(list[0]), count = await countSpf(list[0], d, ask);
+  const all = terms.find(t => t.name === 'all'), redirect = terms.some(t => t.mod === 'redirect');
+  if (count.total > 10) notes.push(`It needs ${count.partial ? 'at least ' : ''}${count.total} DNS lookups. The limit is 10, so SPF can fail with an error.`);
+  notes.push(...count.problems);
+  terms.filter(t => t.broken).forEach(t => notes.push(t.raw + ' is not valid in SPF, which makes SPF fail with an error.'));
+  if (all && all.q === '+') notes.push(all.raw + ' lets anyone send as this domain. Change it to ~all or -all.');
+  if (all && all.q === '?') notes.push('?all takes no position on servers that aren\u2019t listed. ~all or -all protects better.');
+  if (!all && !redirect) notes.push('It has no ending such as ~all or -all, so servers that aren\u2019t listed are treated as neutral.');
+  if (terms.some(t => t.name === 'ptr')) notes.push('ptr is slow and unreliable, and the SPF standard says not to use it.');
+  if (terms.some(t => t.after)) notes.push('Everything after ' + all.raw + ' is ignored.');
+  return { list, notes, count, load: true };
+}
+
+const dmarcTags = record => record.split(';').map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('='); return i < 0 ? [x, ''] : [x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim()]; });
+/* mailto:a%21b@example.com!10m  ->  a!b@example.com */
+function reportAddress(uri) {
+  const m = uri.trim().match(/^mailto:([^!]+)(?:![0-9]+[kmgt]?)?$/i);
+  if (!m) return null;
+  try { return cleanEmail(decodeURIComponent(m[1])); } catch { return null; }
+}
+async function lookupDmarc(d, ask) {
+  let list = (await ask('_dmarc.' + d)).list.filter(isDmarc), notes = [];
+  if (!list.length) {
+    // No record of its own: receivers then use the one of the main domain above it.
+    const up = d.split('.').slice(1).map((_, i, a) => a.slice(i).join('.')).filter(x => x.includes('.')).slice(-7);
+    const above = (await Promise.all(up.map(async x => ({ x, list: (await ask('_dmarc.' + x)).list.filter(isDmarc) })))).filter(a => a.list.length === 1);
+    const main = above.find(a => /;\s*psd\s*=\s*n\b/i.test(a.list[0])) || above.at(-1);
+    if (!main) return { list, notes, text: d + ' has no DMARC record.' };
+    const tags = Object.fromEntries(dmarcTags(main.list[0]));
+    return { list: main.list, notes, text: `${d} has no DMARC record of its own. The record of ${main.x} applies, with policy ${tags.sp || tags.p || 'none'} for this subdomain.` };
+  }
+  if (list.length > 1) return { list, notes: [`There are ${list.length} DMARC records. Only one is allowed, so receivers ignore them all. Keep one.`] };
+  const tags = dmarcTags(list[0]), get = Object.fromEntries(tags);
+  if (!/^(none|quarantine|reject)$/i.test(get.p || '')) notes.push('The policy (p) is missing or not valid, so failing email is not blocked.');
+  if (!get.rua) notes.push('There is no aggregate report address (rua), so nobody receives reports.');
+  const uris = [get.rua, get.ruf].filter(Boolean).join(',').split(',').filter(x => x.trim());
+  uris.filter(u => !reportAddress(u)).forEach(u => notes.push(u.trim() + ' is not a valid report address. It should look like mailto:dmarc@example.com.'));
+  const outside = [...new Set(uris.map(reportAddress).filter(Boolean).map(a => a.domain))].filter(x => outsideOf(d, x));
+  const agreed = [];
+  await Promise.all(outside.map(async x => {
+    const name = `${d}._report._dmarc.${x}`;
+    try { if ((await ask(name)).list.some(isDmarc)) agreed.push(x); else notes.push(`${x} has not agreed to receive reports for ${d}. It needs a TXT record named ${name} with the value "v=DMARC1;".`); }
+    catch { notes.push('Could not check whether ' + x + ' accepts reports for ' + d + '.'); }
+  }));
+  const old = ['pct', 'rf', 'ri'].filter(t => t in get);
+  if (old.length) notes.push(old.join(' and ') + (old.length > 1 ? ' are' : ' is') + ' no longer part of DMARC since May 2026. Newer receivers ignore ' + (old.length > 1 ? 'them.' : 'it.'));
+  return { list, notes, agreed, load: true };
+}
+
+/* ---------- Loading a published record into the form ---------- */
+function loadSpf(record) {
+  const left = [], terms = spfTerms(record), redirect = terms.find(t => t.mod === 'redirect'), all = terms.find(t => t.name === 'all');
+  reset('spf');
+  const rows = [];
+  for (const t of terms) {
+    if (t === all || (t === redirect && !all)) continue;
+    if (t.broken || t.mod || t.after || t.q !== '+' || !KINDS[t.name]) { left.push(t.raw); continue; }
+    rows.push(t);
+  }
+  if (redirect && !all && !rows.length) {
+    $('use-redirect').checked = true; $('redirect').value = redirect.arg;
+    $('redirect-box').hidden = false; $('spf-own').hidden = true;
+  } else {
+    if (redirect && !all) left.push(redirect.raw);
+    if (rows.length) $('sources').replaceChildren();
+    rows.forEach(t => addSource(t.name, t.arg, false).dataset.left = '1');
+    const end = all ? (all.q === '+' ? '~all' : all.q + 'all') : '';
+    document.querySelector(`input[name=all][value="${end}"]`).checked = true;
+    if (all && all.q === '+') left.push(all.raw + ' (now ~all)');
+  }
+  return left;
+}
+function loadDmarc(record) {
+  const left = [];
+  reset('dmarc');
+  for (const [tag, v] of dmarcTags(record)) {
+    const low = v.toLowerCase(), raw = tag + '=' + v;
+    if (tag === 'v') continue;
+    if (tag === 'p' && /^(none|quarantine|reject)$/.test(low)) document.querySelector(`input[name=p][value=${low}]`).checked = true;
+    else if ((tag === 'sp' || tag === 'np') && /^(none|quarantine|reject)$/.test(low)) $(tag).value = low;
+    else if ((tag === 'aspf' || tag === 'adkim') && /^[rs]$/.test(low)) $(tag).value = low === 's' ? 's' : '';
+    else if (tag === 't' && /^[yn]$/.test(low)) $('t').checked = low === 'y';
+    else if ((tag === 'pct' || tag === 'ri') && /^\d+$/.test(v)) { $(tag).value = v; $(tag).closest('details').open = true; }
+    else if (tag === 'fo') v.split(':').map(x => x.trim().toLowerCase()).forEach(x => {
+      const box = [...document.querySelectorAll('input[name=fo]')].find(b => b.value === x);
+      if (!box) left.push('fo=' + x); else if (!(x === '0' && /1/.test(v))) box.checked = true;
+    });
+    else if (tag === 'rua' || tag === 'ruf') v.split(',').filter(x => x.trim()).forEach(uri => {
+      const a = reportAddress(uri);
+      if (!a) { left.push(uri.trim()); return; }
+      let input = [...$(tag).querySelectorAll('input')].find(i => !i.value);
+      if (!input) { addMail(tag, false); input = $(tag).lastElementChild.querySelector('input'); }
+      input.value = a.text; input.dataset.left = '1';
+    });
+    else left.push(raw);
+  }
+  return left;
+}
+
+/* ---------- Showing what is published ---------- */
+const tree = kids => el('ul', {}, ...kids.map(k => el('li', {}, k.label + ' ', el('span', { textContent: k.note ? '(' + k.note + ')' : k.total > 1 ? '(' + k.total + ')' : '' }), ...(k.kids.length ? [tree(k.kids)] : []))));
+
+function showPublished() {
+  const box = $('published');
+  if (!found) { box.replaceChildren(); return; }
+  const r = found[current], kids = [el('h2', { textContent: 'Published now' })];
+  if (r.error) kids.push(el('p', { textContent: r.error }));
+  else {
+    if (r.text) kids.push(el('p', { textContent: r.text }));
+    r.list.forEach(t => kids.push(el('p', { className: 'rec', textContent: t })));
+    if (r.notes.length) kids.push(el('ul', { className: 'notes' }, ...r.notes.map(t => el('li', { textContent: t }))));
+    else if (r.load) kids.push(el('p', { textContent: 'No problems found.' }));
+    if (r.count && r.count.total) {
+      const t = tree(r.count.kids); t.className = 'tree';
+      kids.push(el('details', {}, el('summary', { textContent: `${r.count.partial ? 'At least ' : ''}${r.count.total} of 10 DNS lookups used` }), t));
+    }
+    if (r.load) {
+      const same = el('p', { id: 'same', hidden: true, textContent: 'The form currently makes this same record.' });
+      same.dataset.record = squash(r.list[0]);
+      const said = el('p', { hidden: true });
+      const b = el('button', { type: 'button', className: 'plain', textContent: 'Load into the form' });
+      b.onclick = () => {
+        const left = (current === 'spf' ? loadSpf : loadDmarc)(r.list[0]);
+        said.hidden = !left.length;
+        said.textContent = 'Not loaded, because the form doesn\u2019t support it: ' + left.join(', ') + '.';
+        $('status').textContent = 'Loaded into the form';
+        render();
+      };
+      kids.push(same, said, b);
+    }
+  }
+  box.replaceChildren(...kids);
+}
+
+let run = 0;
+async function lookup() {
+  const input = $('domain'), d = domain();
+  if (!d) { input.dataset.left = '1'; render(); if (!input.value.trim()) { mark(input, 'Enter a domain name first, such as example.com.'); } input.focus(); return; }
+  const mine = ++run, b = $('lookup'), ask = resolver();
+  b.disabled = true; b.textContent = 'Looking up\u2026';
+  const safe = p => p.catch(e => ({ error: e.message, list: [], notes: [] }));
+  const [spf, dmarc] = await Promise.all([safe(lookupSpf(d, ask)), safe(lookupDmarc(d, ask))]);
+  if (mine !== run) return;
+  b.disabled = false; b.textContent = 'Look up';
+  found = { domain: d, spf, dmarc };
+  showPublished(); render();
+  $('status').textContent = 'Lookup finished for ' + d;
+}
+async function countDraft() {
+  const record = out.value;
+  counting = true; $('count-btn').textContent = 'Counting\u2026'; render();
+  counted = await countSpf(record, domain(), resolver());
+  counting = false; $('count-btn').textContent = 'Count DNS lookups'; render();
+}
+
 /* ---------- Showing the result ---------- */
-let current = 'spf', out = {};
+let current = 'spf', out = {}, found = null, counted = null, counting = false;
 
 function render() {
   const d = domain(), typed = $('domain').value.trim();
@@ -573,6 +837,17 @@ function render() {
 
   const value = r.parts.map(p => p[0]).join(r.sep);
   if (value.length > 450) r.notes.push('This record is long. Some receivers have trouble with DNS answers over 512 bytes, so remove what you don\u2019t need.');
+
+  // SPF allows 10 DNS lookups in total. Includes hide more, so those need a real lookup to count.
+  const known = counted && counted.value === value ? counted : null;
+  const total = current !== 'spf' ? 0 : known ? known.total : r.lookups;
+  const exact = current === 'spf' && (known ? !known.partial : !r.nested);
+  if (total > 10) r.notes.push(`This record needs ${exact ? '' : 'at least '}${total} DNS lookups. The limit is 10, and above it SPF fails with an error for your email. Remove senders or replace some with IP addresses.`);
+  if (known) r.notes.push(...known.problems);
+  $('count-btn').hidden = !(current === 'spf' && r.nested) || !!known;
+  $('count-btn').disabled = r.bad > 0 || counting;
+  $('count').hidden = !total || total > 10 || (r.nested && !known);
+  $('count').textContent = `Uses ${exact ? '' : 'at least '}${total} of the 10 allowed DNS lookups${known ? ', including those inside other records' : ''}.`;
 
   // The short name is only certain for a main domain, not for a subdomain.
   const labels = d ? d.split('.') : [];
@@ -594,6 +869,11 @@ function render() {
   $('means').replaceChildren(...r.parts.map(([t, says]) => el('div', {}, el('dt', { textContent: t }), el('dd', { textContent: says }))));
   document.querySelectorAll('[data-copy]').forEach(b => { b.disabled = r.bad > 0; });
 
+  const pub = $('published');
+  pub.hidden = !found || found.domain !== d;
+  const same = $('same');
+  if (same) same.hidden = r.bad > 0 || same.dataset.record !== squash(value);
+
   for (const row of $('sources').children) if (KINDS[row.dataset.kind].emptyOk) row.querySelector('input').placeholder = 'Empty means ' + (d || 'this domain');
 }
 
@@ -606,6 +886,7 @@ function show(tab, focus) {
     if (on && focus) b.focus();
   }
   try { history.replaceState(null, '', '#' + tab); } catch {}
+  showPublished();
   render();
 }
 function reset(form) {
@@ -660,6 +941,9 @@ document.querySelectorAll('[data-copy]').forEach(b => {
     clearTimeout(timer); timer = setTimeout(() => { b.textContent = text; $('status').textContent = ''; }, 1800);
   };
 });
+$('lookup').onclick = lookup;
+$('count-btn').onclick = countDraft;
+$('domain').onkeydown = e => { if (e.key === 'Enter' && !$('lookup').disabled) lookup(); };
 document.addEventListener('submit', e => e.preventDefault());
 document.addEventListener('focusout', e => { if (e.target.matches('.work input') && e.target.value) { e.target.dataset.left = '1'; render(); } });
 document.addEventListener('input', render);
